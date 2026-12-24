@@ -1,0 +1,74 @@
+# Horizon para Windows com OpenGL ES traduzido para DirectX 11 (ANGLE),
+# para GPUs sem OpenGL 3.3, como a Intel HD do i3 370M.
+name: windows-dx11
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      # windows_angle: o wgpu usa libEGL.dll (ANGLE/D3D11) no lugar do OpenGL do driver.
+      RUSTFLAGS: --cfg windows_angle -C target-feature=+crt-static
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - id: rust
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+
+      - name: Compilar
+        run: >-
+          cargo build --release --locked
+          -p horizon-official --bin horizon-official
+          -p horizon-prepare --bin horizon-prepare
+
+      - name: Montar a pasta
+        run: |
+          set -euo pipefail
+          out=dist/horizon-dx11
+          mkdir -p "$out"
+          git archive HEAD tools mods/horizon/src/test/java crates/horizon-prepare \
+            research-lock.json LICENSE LICENSES | tar x -C "$out"
+          cp target/release/horizon-official.exe "$out/horizon-client.exe"
+          cp target/release/horizon-prepare.exe "$out/"
+
+          # ANGLE: as DLLs que acompanham o Microsoft Edge do servidor de build.
+          edge=$(ls -d "/c/Program Files (x86)/Microsoft/Edge/Application/"[0-9]* | sort -V | tail -n 1)
+          cp "$edge/libEGL.dll" "$edge/libGLESv2.dll" "$edge/d3dcompiler_47.dll" "$out/"
+
+          printf '%s\r\n' \
+            '@echo off' \
+            'cd /d "%~dp0"' \
+            'if "%~1"=="" (' \
+            '  echo Arraste o server.jar 26.4.1 para cima deste arquivo.' \
+            '  pause' \
+            '  exit /b 1' \
+            ')' \
+            'horizon-prepare.exe --prepare --server-jar "%~1" && horizon-prepare.exe sounds' \
+            'pause' > "$out/1-preparar.bat"
+
+          printf '%s\r\n' \
+            '@echo off' \
+            'cd /d "%~dp0"' \
+            'set HORIZON_GRAPHICS_API=opengl' \
+            'horizon-client.exe --render-distance 4' \
+            'pause' > "$out/2-jogar.bat"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horizon-windows-dx11
+          path: dist/
