@@ -29,12 +29,22 @@ jobs:
           toolchain: ${{ steps.rust.outputs.version }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          cache-on-failure: true
 
       - name: Compilar
         run: >-
           cargo build --release --locked
           -p horizon-official --bin horizon-official
           -p horizon-prepare --bin horizon-prepare
+
+      # Guarda os executáveis logo, para não perdê-los se um passo seguinte falhar.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: executaveis
+          path: |
+            target/release/horizon-official.exe
+            target/release/horizon-prepare.exe
 
       - name: Montar a pasta
         run: |
@@ -50,7 +60,8 @@ jobs:
           curl -sSfL -o electron.zip \
             https://github.com/electron/electron/releases/download/v33.4.11/electron-v33.4.11-win32-x64.zip
           echo "f64c8a5a81d9b420b636fdba13e180f49d69f2198e1d86a8b01f858b17a9483c *electron.zip" | sha256sum -c -
-          unzip -j electron.zip libEGL.dll libGLESv2.dll d3dcompiler_47.dll -d "$out"
+          7z e electron.zip -o"$out" libEGL.dll libGLESv2.dll d3dcompiler_47.dll -y
+          ls "$out/libEGL.dll" "$out/libGLESv2.dll" "$out/d3dcompiler_47.dll"
 
           printf '%s\r\n' \
             '@echo off' \
